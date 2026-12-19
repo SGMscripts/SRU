@@ -19,7 +19,7 @@ https://raw.githubusercontent.com/SGMscripts/SRU/refs/heads/master/index.xml
 
 | Area | Script | Purpose | Requirements |
 | --- | --- | --- | --- |
-| Batch Render | `Batch Render/POLY Smart Batch Render IMGUI sruthin - Auto Cover Art.lua` | Folder-based POLY/stereo batch renders with cover art, UCS metadata, channel-layout patching, child-media sample-rate matching, and a project-saved render queue with per-job output folders. | ReaImGui, optional `bwfmetaedit` |
+| Batch Render | `Batch Render/POLY Smart Batch Render IMGUI sruthin - Auto Cover Art.lua` | Folder-based POLY/stereo batch renders with cover art, UCS metadata, channel-layout patching, child-media sample-rate matching, and a project-saved render queue with per-job output folders. | ReaImGui |
 | SFX Detection | `SGM-Perch-BirdNET/SGM Perch and Birdnet Detect .lua` | ReaImGui front-end for Perch v2 and BirdNET detection workflows. | ReaImGui, Python helper files |
 | Chirpity | `Chirpity/Chirpity analysis results to reaper regions SGM .lua` | Imports per-item annotation TXT files as REAPER regions. | REAPER |
 | Chirpity | `Chirpity/Chirpity Audacity  to reaper  with insertion offset SGM for Single item .lua` | Imports annotation TXT files at the edit cursor as regions. | REAPER |
@@ -54,3 +54,11 @@ https://raw.githubusercontent.com/SGMscripts/SRU/refs/heads/master/index.xml
 ## Support
 
 Open an issue with the script name, REAPER version, operating system, installed extensions, and a short description of what happened. Screenshots or a small test project are helpful when the issue depends on project routing or metadata.
+
+## Built-in WAV Channel Labels
+
+POLY Smart Batch Render v3.5 embeds iXML channel names directly in RIFF/RF64 WAV/BWF files using Lua. No Python or BWF MetaEdit installation is needed. The post-write option streams a temporary copy beside the rendered file, so allow free disk space for another copy of that file. Unsupported containers (including Wave64), malformed files, and existing recovery files are skipped with a warning.
+
+Vehicle defaults include `ENG=ENG`, `EXH=EXH`, `ENG-L=ENG-L`, `ENG-R=ENG-R`, and `C=C`. Existing custom values are preserved. Name mono child tracks `Microphone_ENG`, `Microphone_EXH`, etc.; child-track order determines output channel order. `OMNI=C` remains available.
+
+Validation: `lua tests/test_native_ixml.lua` checks audio/chunk preservation, repeated writes, RIFF/RF64 metadata, and replacement failure recovery.

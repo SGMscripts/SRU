@@ -1,5 +1,5 @@
 -- @description POLY Smart Batch Render + Auto Cover Art IMGUI sruthin (Queue)
--- @version 3.4
+-- @version 3.5
 -- @author Sruthin + Codex
 -- @about
 --   ReaImGui front-end for folder-based POLY smart batch renders with
@@ -18,7 +18,7 @@
 --   Optional modules:
 --     - Inject UCS/ASWG metadata keys into Project Render Metadata
 --     - Update next META marker RecType/Microphone/ixmlTrackLayout/ChannelLayout from active folder child tracks
---     - Post-write ixmlTrackLayout/ChannelLayout directly into rendered WAV/BWF files using bwfmetaedit
+--     - Post-write ixmlTrackLayout/ChannelLayout directly into rendered WAV/BWF files using built-in Lua (no external tool)
 --
 --   Stopping a run:
 --     While REAPER's render window is up it owns the screen, so the script's STOP
@@ -35,6 +35,10 @@
 --     every job in order. The queue is stored with the project.
 --
 -- @changelog
+--   v3.5
+--   - Write WAV/BWF iXML directly in Lua; BWF MetaEdit is no longer required
+--   - Stream RIFF/RF64 files through a verified temporary file, preserving audio and unrelated chunks
+--   - Add ENG, EXH, ENG-L, ENG-R and C vehicle layout defaults
 --   v3.4
 --   - Preserve every source channel in POLY mode, including four-channel and larger items
 --   - Route multichannel sources in channel order and round track capacity to even channel counts
@@ -112,12 +116,16 @@ local RENDER_PROFILE_SMART_STRING_KEYS = {
   "RENDER_FORMAT2",
   "RENDER_METADATA",
 }
-local BWF_METAEDIT_PATH = "/usr/local/bin/bwfmetaedit"
 local UCS_EMBEDDER_NAME = "REAPER UCS Renaming Tool"
 local UCS_DIRECT_VALUES = false
 local UCS_ALWAYS_OVERWRITE = false
 local RECTYPE_LAYOUT_EXT_KEY = "rectype_layout_map"
 local DEFAULT_IXML_TRACK_LAYOUT_BY_RECTYPE = {
+  ENG = "ENG",
+  EXH = "EXH",
+  ["ENG-L"] = "ENG-L",
+  ["ENG-R"] = "ENG-R",
+  C = "C",
   AB = "L,R",
   BIN = "L,R",
   BLUM = "L,R",
@@ -1547,14 +1555,6 @@ local function shell_quote(value)
   return "'" .. tostring(value or ""):gsub("'", "'\\''") .. "'"
 end
 
-local function command_succeeded(cmd)
-  local ok, why, code = os.execute(cmd)
-  if ok == true or ok == 0 then
-    return true, nil
-  end
-  return false, tostring(why or ok or "failed") .. " " .. tostring(code or "")
-end
-
 local function path_exists(path)
   local f = io.open(path or "", "rb")
   if f then
@@ -1578,12 +1578,6 @@ local function write_text_file(path, data)
   f:write(data or "")
   f:close()
   return true
-end
-
-local function make_temp_xml_path()
-  local path = os.tmpname()
-  os.remove(path)
-  return path .. ".xml"
 end
 
 local function xml_escape(value)
@@ -1704,9 +1698,18 @@ local function set_ixml_track_list(xml, ixml_layout)
     return xml, 0
   end
 
-  local lines = { "  <TRACK_LIST>" }
+  local existing_tracks = {}
+  local existing_list = xml:match("<TRACK_LIST>(.-)</TRACK_LIST>") or ""
+  for body in existing_list:gmatch("<TRACK>(.-)</TRACK>") do
+    existing_tracks[#existing_tracks + 1] = body
+  end
+  local lines = { "  <TRACK_LIST>", "    <TRACK_COUNT>" .. tostring(#tokens) .. "</TRACK_COUNT>" }
   for i, token in ipairs(tokens) do
-    lines[#lines + 1] = "    <TRACK>"
+    local body = existing_tracks[i] or ""
+    for _, tag in ipairs({ "CHANNEL_INDEX", "INTERLEAVE_INDEX", "NAME" }) do
+      body = body:gsub("<" .. tag .. ">.-</" .. tag .. ">", "")
+    end
+    lines[#lines + 1] = "    <TRACK>" .. body
     lines[#lines + 1] = "      <CHANNEL_INDEX>" .. tostring(i) .. "</CHANNEL_INDEX>"
     lines[#lines + 1] = "      <INTERLEAVE_INDEX>" .. tostring(i) .. "</INTERLEAVE_INDEX>"
     lines[#lines + 1] = "      <NAME>" .. xml_escape(token) .. "</NAME>"
@@ -1742,53 +1745,131 @@ local function get_render_targets()
   return list
 end
 
-local function resolve_bwfmetaedit_path()
-  if path_exists(BWF_METAEDIT_PATH) then
-    return BWF_METAEDIT_PATH
+-- Read chunk headers only; audio is streamed when rebuilding the file.
+function Q.read_wave_chunks(path)
+  local f, err = io.open(path, "rb")
+  if not f then return nil, err end
+  local function fail(message) f:close(); return nil, message end
+  local size = f:seek("end")
+  f:seek("set", 0)
+  local header = f:read(12) or ""
+  local kind = header:sub(1, 4)
+  if (kind ~= "RIFF" and kind ~= "RF64") or header:sub(9, 12) ~= "WAVE" then
+    return fail("unsupported container (requires RIFF/RF64 WAV/BWF)")
   end
-  local p = io.popen("command -v bwfmetaedit 2>/dev/null")
-  if not p then
-    return ""
+  local info = { kind = kind, size = size, chunks = {}, xml = "" }
+  local pos, data64, table64 = 12, nil, {}
+  if kind == "RIFF" and string.unpack("<I4", header, 5) + 8 ~= size then
+    return fail("RIFF size does not match file; original left untouched")
   end
-  local detected = trim(p:read("*a") or "")
-  p:close()
-  if detected ~= "" and path_exists(detected) then
-    return detected
+  while pos < size do
+    if size - pos < 8 then return fail("truncated chunk header") end
+    f:seek("set", pos)
+    local h = f:read(8)
+    local id, n = h:sub(1, 4), string.unpack("<I4", h, 5)
+    if n == 0xffffffff then
+      if kind ~= "RF64" then return fail("unresolved chunk size") end
+      if id == "data" then n = data64
+      else
+        local entries = table64[id]
+        n = entries and table.remove(entries, 1)
+      end
+      if not n then return fail("missing RF64 chunk size") end
+    end
+    if n < 0 or n > size - pos - 8 then return fail("truncated chunk payload") end
+    local chunk = { id = id, pos = pos, size = n, total = 8 + n + n % 2 }
+    if chunk.total > size - pos then return fail("missing chunk padding") end
+    info.chunks[#info.chunks + 1] = chunk
+    if id == "ds64" then
+      if info.ds64 or n < 28 or n > 1048576 then return fail("invalid ds64 chunk") end
+      local ds = f:read(n)
+      local riff64, audio64, _, count = string.unpack("<I8I8I8I4", ds)
+      if riff64 ~= size - 8 or count > (n - 28) // 12 then return fail("invalid RF64 sizes") end
+      data64 = audio64
+      for i = 0, count - 1 do
+        local key = ds:sub(29 + i * 12, 32 + i * 12)
+        table64[key] = table64[key] or {}
+        table.insert(table64[key], (string.unpack("<I8", ds, 33 + i * 12)))
+      end
+      info.ds64 = chunk
+    elseif id == "iXML" then
+      if info.ixml then return fail("duplicate iXML chunks") end
+      if n > 16777216 then return fail("iXML exceeds 16 MiB safety limit") end
+      info.xml = (f:read(n) or ""):gsub("%z+$", "")
+      info.ixml = chunk
+      if not info.xml:match("<BWFXML>") or not info.xml:find("</BWFXML>", 1, true) then
+        return fail("unsupported existing iXML structure; original left untouched")
+      end
+    end
+    pos = pos + chunk.total
   end
-  return ""
+  f:close()
+  if kind == "RF64" and not info.ds64 then return nil, "missing ds64 chunk" end
+  return info
 end
 
-local function read_xml_tag_value(xml, tag_name)
-  local value = tostring(xml or ""):match("<" .. tostring(tag_name or "") .. ">(.-)</" .. tostring(tag_name or "") .. ">")
-  if value == nil then
-    return nil
+function Q.write_wave_ixml(path, info, xml)
+  local payload = "iXML" .. string.pack("<I4", #xml) .. xml .. ((#xml % 2 == 1) and "\0" or "")
+  local new_size = info.size - (info.ixml and info.ixml.total or 0) + #payload
+  if info.kind == "RIFF" and new_size - 8 > 0xffffffff then
+    return false, "RIFF would exceed 4 GiB; render as RF64"
   end
-  return trim(value)
+  -- A sibling file allows rename on the same filesystem. Never overwrite a
+  -- previous recovery file or another render's work-in-progress file.
+  local temp, backup = path .. ".poly-ixml.tmp", path .. ".poly-ixml.bak"
+  if path_exists(temp) or path_exists(backup) then return false, "metadata recovery/temp file already exists" end
+  local src, err = io.open(path, "rb")
+  if not src then return false, err end
+  local dst; dst, err = io.open(temp, "wb")
+  if not dst then src:close(); return false, err end
+  local ok, message = pcall(function()
+    local function put(bytes) assert(dst:write(bytes)) end
+    local function copy(offset, count)
+      assert(src:seek("set", offset))
+      while count > 0 do
+        local block = assert(src:read(math.min(count, 1048576)), "unexpected end of source")
+        assert(#block > 0, "unexpected end of source")
+        put(block); count = count - #block
+      end
+    end
+    put(info.kind .. string.pack("<I4", info.kind == "RF64" and 0xffffffff or new_size - 8) .. "WAVE")
+    for _, chunk in ipairs(info.chunks) do
+      if chunk.id == "iXML" then put(payload)
+      elseif chunk == info.ds64 then
+        copy(chunk.pos, 8)
+        put(string.pack("<I8", new_size - 8))
+        copy(chunk.pos + 16, chunk.total - 16)
+      else copy(chunk.pos, chunk.total) end
+    end
+    if not info.ixml then put(payload) end
+    assert(dst:flush())
+  end)
+  src:close()
+  local closed, close_err = dst:close()
+  if not ok or not closed then os.remove(temp); return false, tostring(message or close_err) end
+  local verified, verify_err = Q.read_wave_chunks(temp)
+  if not verified or verified.xml ~= xml then
+    os.remove(temp); return false, "temporary metadata verification failed: " .. tostring(verify_err or "iXML mismatch")
+  end
+  local moved; moved, err = os.rename(path, backup)
+  if not moved then os.remove(temp); return false, "could not protect original: " .. tostring(err) end
+  moved, err = os.rename(temp, path)
+  if not moved then
+    local restored = os.rename(backup, path)
+    if restored then os.remove(temp) end
+    return false, "could not install updated file: " .. tostring(err) .. (restored and " (original restored)" or " (original preserved at " .. backup .. ")")
+  end
+  os.remove(backup)
+  return true
 end
 
 local function patch_file_ixml_layout(path, ixml_layout, channel_layout)
   if trim(ixml_layout) == "" and trim(channel_layout) == "" then
     return false, "no layout value"
   end
-  local bwfmetaedit_path = resolve_bwfmetaedit_path()
-  if bwfmetaedit_path == "" then
-    return false, "bwfmetaedit not found (checked " .. BWF_METAEDIT_PATH .. " and PATH)"
-  end
-  if not path_exists(path) then
-    return false, "render target missing: " .. tostring(path)
-  end
-  if not is_wave_like_path(path) then
-    return false, "not a WAV/BWF target: " .. tostring(path)
-  end
-
-  local tmp_in = make_temp_xml_path()
-  local tmp_out = make_temp_xml_path()
-  local out_cmd = shell_quote(bwfmetaedit_path) ..
-    " --out-iXML=" .. shell_quote(tmp_in) ..
-    " " .. shell_quote(path) .. " >/dev/null 2>&1"
-  command_succeeded(out_cmd)
-
-  local xml = ensure_ixml_user_block(read_text_file(tmp_in) or "")
+  local info, read_err = Q.read_wave_chunks(path)
+  if not info then return false, read_err end
+  local xml = ensure_ixml_user_block(info.xml)
   local track_count = 0
   if trim(ixml_layout) ~= "" then
     xml = set_ixml_user_field(xml, "ixmlTrackLayout", ixml_layout)
@@ -1805,47 +1886,7 @@ local function patch_file_ixml_layout(path, ixml_layout, channel_layout)
     xml = set_ixml_root_field(xml, "TRACK_COUNT", tostring(track_count))
   end
 
-  if not write_text_file(tmp_out, xml) then
-    os.remove(tmp_in)
-    return false, "could not write temporary iXML file"
-  end
-
-  local in_cmd = shell_quote(bwfmetaedit_path) ..
-    " --in-iXML=" .. shell_quote(tmp_out) ..
-    " " .. shell_quote(path) .. " >/dev/null 2>&1"
-  local ok, err = command_succeeded(in_cmd)
-  os.remove(tmp_in)
-  os.remove(tmp_out)
-  if not ok then
-    return false, "bwfmetaedit failed: " .. tostring(err or "")
-  end
-
-  -- Verify write result by reading iXML back from the rendered file.
-  local tmp_verify = make_temp_xml_path()
-  local verify_cmd = shell_quote(bwfmetaedit_path) ..
-    " --out-iXML=" .. shell_quote(tmp_verify) ..
-    " " .. shell_quote(path) .. " >/dev/null 2>&1"
-  local verify_ok, verify_err = command_succeeded(verify_cmd)
-  if not verify_ok then
-    os.remove(tmp_verify)
-    return false, "bwfmetaedit verification read failed: " .. tostring(verify_err or "")
-  end
-  local verify_xml = read_text_file(tmp_verify) or ""
-  os.remove(tmp_verify)
-
-  if trim(ixml_layout) ~= "" then
-    local got_ixml = read_xml_tag_value(verify_xml, "ixmlTrackLayout") or ""
-    if got_ixml ~= trim(ixml_layout) then
-      return false, "verify mismatch ixmlTrackLayout (expected '" .. trim(ixml_layout) .. "' got '" .. tostring(got_ixml or "") .. "')"
-    end
-  end
-  if trim(channel_layout) ~= "" then
-    local got_channel = read_xml_tag_value(verify_xml, "ChannelLayout") or ""
-    if got_channel ~= trim(channel_layout) then
-      return false, "verify mismatch ChannelLayout (expected '" .. trim(channel_layout) .. "' got '" .. tostring(got_channel or "") .. "')"
-    end
-  end
-  return true, nil
+  return Q.write_wave_ixml(path, info, xml)
 end
 
 local function patch_render_targets_ixml_layout(targets, ixml_layout, channel_layout)
@@ -2551,6 +2592,9 @@ local function apply_rectype_layout_map_text(text, persist)
     return false, "No valid RecType layout mappings found. Use SHORT=L,R format."
   end
 
+  for _, key in ipairs({ "ENG", "EXH", "ENG-L", "ENG-R", "C" }) do
+    if parsed[key] == nil then parsed[key] = DEFAULT_IXML_TRACK_LAYOUT_BY_RECTYPE[key] end
+  end
   local forced_keys = {}
   for key, value in pairs(REQUIRED_CASE_LAYOUT_BY_RECTYPE) do
     if parsed[key] ~= value then
