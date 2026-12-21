@@ -1,5 +1,5 @@
 -- @description POLY Smart Batch Render + Auto Cover Art IMGUI sruthin (Queue)
--- @version 3.5
+-- @version 3.6
 -- @author Sruthin + Codex
 -- @about
 --   ReaImGui front-end for folder-based POLY smart batch renders with
@@ -35,6 +35,9 @@
 --     every job in order. The queue is stored with the project.
 --
 -- @changelog
+--   v3.6
+--   - Embed Microphone and RecType from active child tracks into iXML USER metadata
+--   - Keep channel names in standard iXML TRACK_LIST for Soundminer ixmlTrackLayout
 --   v3.5
 --   - Write WAV/BWF iXML directly in Lua; BWF MetaEdit is no longer required
 --   - Stream RIFF/RF64 files through a verified temporary file, preserving audio and unrelated chunks
@@ -1863,13 +1866,20 @@ function Q.write_wave_ixml(path, info, xml)
   return true
 end
 
-local function patch_file_ixml_layout(path, ixml_layout, channel_layout)
+local function patch_file_ixml_layout(path, ixml_layout, channel_layout, child_meta)
   if trim(ixml_layout) == "" and trim(channel_layout) == "" then
     return false, "no layout value"
   end
   local info, read_err = Q.read_wave_chunks(path)
   if not info then return false, read_err end
   local xml = ensure_ixml_user_block(info.xml)
+  -- These are Soundminer-recognized USER fields. Write the computed child
+  -- values directly rather than relying on project-local UCS marker state.
+  if child_meta then
+    for tag, value in pairs({ Microphone = child_meta.miclist, RecType = child_meta.rectype }) do
+      if trim(value or "") ~= "" then xml = set_ixml_user_field(xml, tag, value) end
+    end
+  end
   local track_count = 0
   if trim(ixml_layout) ~= "" then
     xml = set_ixml_user_field(xml, "ixmlTrackLayout", ixml_layout)
@@ -1889,7 +1899,7 @@ local function patch_file_ixml_layout(path, ixml_layout, channel_layout)
   return Q.write_wave_ixml(path, info, xml)
 end
 
-local function patch_render_targets_ixml_layout(targets, ixml_layout, channel_layout)
+local function patch_render_targets_ixml_layout(targets, ixml_layout, channel_layout, child_meta)
   local patched = 0
   local skipped = 0
   local messages = {}
@@ -1897,7 +1907,7 @@ local function patch_render_targets_ixml_layout(targets, ixml_layout, channel_la
     return 0, 1, { "RENDER_TARGETS was empty after render" }
   end
   for _, target in ipairs(targets or {}) do
-    local ok, err = patch_file_ixml_layout(target, ixml_layout, channel_layout)
+    local ok, err = patch_file_ixml_layout(target, ixml_layout, channel_layout, child_meta)
     if ok then
       patched = patched + 1
     else
@@ -3331,7 +3341,8 @@ local function run_batch_render(job)
             local patched, patch_skipped, patch_messages = patch_render_targets_ixml_layout(
               render_targets,
               child_meta.ixml_layout,
-              child_meta.channel_layout
+              child_meta.channel_layout,
+              child_meta
             )
             post_ixml_patched = post_ixml_patched + patched
             post_ixml_skipped = post_ixml_skipped + patch_skipped

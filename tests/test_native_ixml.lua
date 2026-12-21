@@ -41,10 +41,12 @@ for _,rf64 in ipairs({false,true}) do
   put(wave(oldxml~='' and oldxml or nil,rf64))
   local before=payloads(assert(env.Q.read_wave_chunks(path)))
   for repeat_write=1,2 do
-   assert(patch(path,'ENG,EXH,ENG-L,ENG-R,C','ENG/EXH/ENG-L/ENG-R/C'))
+   assert(patch(path,'ENG,EXH,ENG-L,ENG-R,C','ENG/EXH/ENG-L/ENG-R/C',{miclist='MKH8060,CMIT5U',rectype='ENG,EXH'}))
    local info=assert(env.Q.read_wave_chunks(path));local after=payloads(info)
    for id,bytes in pairs(before) do assert(after[id]==bytes,'changed chunk '..id) end
    assert(info.xml:find('<NAME>ENG%-L</NAME>'))
+   assert(info.xml:find('<Microphone>MKH8060,CMIT5U</Microphone>',1,true))
+   assert(info.xml:find('<RecType>ENG,EXH</RecType>',1,true))
    assert(info.xml:find('<TRACK_COUNT>5</TRACK_COUNT>',1,true))
    if oldxml~='' then
     assert(info.xml:find('<PROJECT>Keep me</PROJECT>',1,true))

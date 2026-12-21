@@ -4,6 +4,8 @@ All notable repository-level changes are tracked here. Individual ReaPack packag
 
 ## Unreleased
 
+- POLY v3.6 embeds child-track Microphone and RecType in iXML USER fields independently of UCS marker settings. Verified Soundminer imports custom channel names into ixmlTrackLayout; ChannelLayout is a separate routing field.
+
 - Fixed Remember peak display per project v1.1: guard empty/closing projects, replace duplicate instances, and save only changed settings.
 
 - Added `View/SGM - Remember peak display per project.lua` v1.0 to remember project peak display choices locally.

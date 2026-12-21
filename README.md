@@ -62,3 +62,5 @@ POLY Smart Batch Render v3.5 embeds iXML channel names directly in RIFF/RF64 WAV
 Vehicle defaults include `ENG=ENG`, `EXH=EXH`, `ENG-L=ENG-L`, `ENG-R=ENG-R`, and `C=C`. Existing custom values are preserved. Name mono child tracks `Microphone_ENG`, `Microphone_EXH`, etc.; child-track order determines output channel order. `OMNI=C` remains available.
 
 Validation: `lua tests/test_native_ixml.lua` checks audio/chunk preservation, repeated writes, RIFF/RF64 metadata, and replacement failure recovery.
+
+Soundminer displays custom channel labels such as `ENG (1),EXH (2)` in **ixmlTrackLayout**. Its **ChannelLayout** column describes speaker/routing assignments and may show `A1/A2` or `L/R` instead. In v3.6, enabling the post-write option also embeds **Microphone** and **RecType** directly from the active child-track names, without requiring UCS marker settings. Re-scan newly rendered files to import these fields.
