@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<index version="1" name="SGM" commit="f7c5bd87aca4c3f1b9fa8b79778fe4a60ba368c2">
+<index version="1" name="SGM" commit="7934b89b351c526e91cbb7dad50519d63e855fa9">
   <category name="Batch Render">
     <reapack name="POLY Smart Batch Render IMGUI sruthin - Auto Cover Art.lua" type="script" desc="POLY Smart Batch Render + Auto Cover Art IMGUI sruthin (Queue)">
       <metadata>
@@ -135,6 +135,41 @@ v3.0 (Queue edition)
 v2.1
 - Hide advanced ChannelLayout/URL metadata toggles and keep those writes enabled by default]]></changelog>
         <source main="main">https://github.com/SGMscripts/SRU/raw/f7c5bd87aca4c3f1b9fa8b79778fe4a60ba368c2/Batch%20Render/POLY%20Smart%20Batch%20Render%20IMGUI%20sruthin%20-%20Auto%20Cover%20Art.lua</source>
+      </version>
+      <version name="3.7" author="Sruthin + Codex" time="2026-12-21T10:39:09Z">
+        <changelog><![CDATA[v3.7
+- Enable built-in iXML post-write on every launch, including previously disabled installations
+- Allow disabling post-write for the current session only
+v3.6
+- Embed Microphone and RecType from active child tracks into iXML USER metadata
+- Keep channel names in standard iXML TRACK_LIST for Soundminer ixmlTrackLayout
+v3.5
+- Write WAV/BWF iXML directly in Lua; BWF MetaEdit is no longer required
+- Stream RIFF/RF64 files through a verified temporary file, preserving audio and unrelated chunks
+- Add ENG, EXH, ENG-L, ENG-R and C vehicle layout defaults
+v3.4
+- Preserve every source channel in POLY mode, including four-channel and larger items
+- Route multichannel sources in channel order and round track capacity to even channel counts
+v3.3
+- Cancelling one render in REAPER now cancels every remaining selected item and queue job
+- Detection is by measuring the file REAPER just wrote: a cancelled render leaves a short
+  (or missing) file, which the previous "was a file written" check could not see
+v3.2
+- The render queue now lives on the Render page instead of its own tab
+- Cancelling REAPER's own render window stops the whole batch (no output file written)
+v3.1
+- STOP button on the Render tab and a red STOP Queue button on the Queue tab
+- Press Esc while a file is rendering to stop the whole batch (needs js_ReaScriptAPI)
+- A stopped run still restores render settings, routing and metadata, and keeps finished files
+v3.0 (Queue edition)
+- New Render Queue tab: stack several selections as jobs and render them back to back
+- Per-job output folder (Browse... or typed path) plus optional per-job filename pattern
+- Add the current selection as one job, or as one job per selected item
+- Queue is saved with the project, so it survives closing the script or REAPER
+- Optional custom output folder for one-off renders on the Render tab
+v2.1
+- Hide advanced ChannelLayout/URL metadata toggles and keep those writes enabled by default]]></changelog>
+        <source main="main">https://github.com/SGMscripts/SRU/raw/7934b89b351c526e91cbb7dad50519d63e855fa9/Batch%20Render/POLY%20Smart%20Batch%20Render%20IMGUI%20sruthin%20-%20Auto%20Cover%20Art.lua</source>
       </version>
     </reapack>
   </category>
@@ -364,6 +399,7 @@ ReaPack
 {\pard \ql \f0 \sa180 \li0 \fi0 Vehicle defaults include {\f1 ENG=ENG}, {\f1 EXH=EXH}, {\f1 ENG-L=ENG-L}, {\f1 ENG-R=ENG-R}, and {\f1 C=C}. Existing custom values are preserved. Name mono child tracks {\f1 Microphone_ENG}, {\f1 Microphone_EXH}, etc.; child-track order determines output channel order. {\f1 OMNI=C} remains available.\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 Validation: {\f1 lua tests/test_native_ixml.lua} checks audio/chunk preservation, repeated writes, RIFF/RF64 metadata, and replacement failure recovery.\par}
 {\pard \ql \f0 \sa180 \li0 \fi0 Soundminer displays custom channel labels such as {\f1 ENG (1),EXH (2)} in {\b ixmlTrackLayout}. Its {\b ChannelLayout} column describes speaker/routing assignments and may show {\f1 A1/A2} or {\f1 L/R} instead. In v3.6, enabling the post-write option also embeds {\b Microphone} and {\b RecType} directly from the active child-track names, without requiring UCS marker settings. Re-scan newly rendered files to import these fields.\par}
+{\pard \ql \f0 \sa180 \li0 \fi0 Starting in v3.7, built-in iXML post-write is enabled on every launch, even if an older version saved it as disabled. Microphone, RecType and channel names are embedded automatically when rendering WAV/BWF. You can turn post-write off for the current session. Custom microphone names still come from {\f1 Microphone_RecType} child-track names; vehicle channel mappings are included. Soundminer custom channel names appear in {\b ixmlTrackLayout}, while {\b ChannelLayout} remains the application's separate routing field.\par}
 }
 ]]></description>
   </metadata>
