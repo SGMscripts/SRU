@@ -64,3 +64,5 @@ Vehicle defaults include `ENG=ENG`, `EXH=EXH`, `ENG-L=ENG-L`, `ENG-R=ENG-R`, and
 Validation: `lua tests/test_native_ixml.lua` checks audio/chunk preservation, repeated writes, RIFF/RF64 metadata, and replacement failure recovery.
 
 Soundminer displays custom channel labels such as `ENG (1),EXH (2)` in **ixmlTrackLayout**. Its **ChannelLayout** column describes speaker/routing assignments and may show `A1/A2` or `L/R` instead. In v3.6, enabling the post-write option also embeds **Microphone** and **RecType** directly from the active child-track names, without requiring UCS marker settings. Re-scan newly rendered files to import these fields.
+
+Starting in v3.7, built-in iXML post-write is enabled on every launch, even if an older version saved it as disabled. Microphone, RecType and channel names are embedded automatically when rendering WAV/BWF. You can turn post-write off for the current session. Custom microphone names still come from `Microphone_RecType` child-track names; vehicle channel mappings are included. Soundminer custom channel names appear in **ixmlTrackLayout**, while **ChannelLayout** remains the application's separate routing field.

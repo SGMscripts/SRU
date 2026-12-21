@@ -1,6 +1,9 @@
 -- Run from the repository root: lua tests/test_native_ixml.lua
 local file = assert(io.open('Batch Render/POLY Smart Batch Render IMGUI sruthin - Auto Cover Art.lua', 'rb'))
 local source = file:read('*a'); file:close()
+assert(source:find("state.post_write_ixml_layout = true", 1, true))
+assert(not source:find('get_ext_bool("post_write_ixml_layout"', 1, true))
+assert(not source:find('set_ext_bool("post_write_ixml_layout"', 1, true))
 local function extract(first, last)
   local a = assert(source:find(first, 1, true))
   local b = assert(source:find(last, a + #first, true))

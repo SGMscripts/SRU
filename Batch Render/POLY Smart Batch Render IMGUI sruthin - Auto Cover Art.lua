@@ -1,5 +1,5 @@
 -- @description POLY Smart Batch Render + Auto Cover Art IMGUI sruthin (Queue)
--- @version 3.6
+-- @version 3.7
 -- @author Sruthin + Codex
 -- @about
 --   ReaImGui front-end for folder-based POLY smart batch renders with
@@ -35,6 +35,9 @@
 --     every job in order. The queue is stored with the project.
 --
 -- @changelog
+--   v3.7
+--   - Enable built-in iXML post-write on every launch, including previously disabled installations
+--   - Allow disabling post-write for the current session only
 --   v3.6
 --   - Embed Microphone and RecType from active child tracks into iXML USER metadata
 --   - Keep channel names in standard iXML TRACK_LIST for Soundminer ixmlTrackLayout
@@ -358,7 +361,8 @@ if tostring(state.render_filename_pattern or "") == "" then
 end
 state.inject_ucs_metadata = get_ext_bool("inject_ucs_metadata", true)
 state.update_meta_marker = get_ext_bool("update_meta_marker", false)
-state.post_write_ixml_layout = get_ext_bool("post_write_ixml_layout", true)
+-- Always start with portable channel names, Microphone and RecType enabled.
+state.post_write_ixml_layout = true
 state.post_patch_channel_mask = get_ext_bool("post_patch_channel_mask", true)
 state.use_output_dir = get_ext_bool("use_output_dir", false)
 state.output_dir = get_ext_text("output_dir", "")
@@ -4089,7 +4093,7 @@ local function draw_overview()
   if changed then set_ext_bool("update_meta_marker", state.update_meta_marker) end
 
   changed, state.post_write_ixml_layout = r.ImGui_Checkbox(ctx, "Post-write iXML layout into rendered WAV/BWF", state.post_write_ixml_layout)
-  if changed then set_ext_bool("post_write_ixml_layout", state.post_write_ixml_layout) end
+  -- Post-write can be disabled for this session; it defaults on next launch.
 
   changed, state.post_patch_channel_mask = r.ImGui_Checkbox(ctx, "Post-patch WAV channel mask in rendered files", state.post_patch_channel_mask)
   if changed then set_ext_bool("post_patch_channel_mask", state.post_patch_channel_mask) end
