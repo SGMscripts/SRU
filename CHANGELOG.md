@@ -4,6 +4,8 @@ All notable repository-level changes are tracked here. Individual ReaPack packag
 
 ## Unreleased
 
+- Added an optional Soundminer Workflow to copy iXML channel names into ChannelLayout, followed by native Soundminer embedding; verified on re-import.
+
 - POLY v3.7 starts built-in iXML embedding enabled on every launch, overriding old disabled preferences; disabling it now applies only to the current session.
 
 - POLY v3.6 embeds child-track Microphone and RecType in iXML USER fields independently of UCS marker settings. Verified Soundminer imports custom channel names into ixmlTrackLayout; ChannelLayout is a separate routing field.
