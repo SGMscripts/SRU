@@ -1,5 +1,5 @@
 -- @description POLY Smart Batch Render + Auto Cover Art IMGUI sruthin (Queue)
--- @version 3.7
+-- @version 3.8
 -- @author Sruthin + Codex
 -- @about
 --   ReaImGui front-end for folder-based POLY smart batch renders with
@@ -35,6 +35,10 @@
 --     every job in order. The queue is stored with the project.
 --
 -- @changelog
+--   v3.8
+--   - Set Microphone, RecType and iXML layout metadata immediately before each render
+--   - Restore original project metadata after success, cancellation or error
+--   - Keep post-write as verification/repair; skip rewriting already-correct WAV metadata
 --   v3.7
 --   - Enable built-in iXML post-write on every launch, including previously disabled installations
 --   - Allow disabling post-write for the current session only
@@ -1367,6 +1371,41 @@ local function set_render_metadata(meta_key, value)
   r.GetSetProjectInfo_String(0, "RENDER_METADATA", meta_key .. "|" .. tostring(value or ""), true)
 end
 
+-- Per-item metadata is independent of saved UCS marker settings and UI toggles.
+Q.PRE_RENDER_METADATA_FIELDS = {
+  ["IXML:USER:Microphone"] = "miclist",
+  ["IXML:USER:RecType"] = "rectype",
+  ["IXML:USER:ixmlTrackLayout"] = "ixml_layout",
+  ["IXML:USER:TrackLayout"] = "ixml_layout",
+  ["IXML:TRACK_LAYOUT"] = "ixml_layout",
+  ["IXML:USER:ChannelLayout"] = "channel_layout",
+  ["ASWG:channelConfig"] = "channel_layout",
+}
+
+function Q.snapshot_pre_render_metadata()
+  local snapshot = {}
+  for key in pairs(Q.PRE_RENDER_METADATA_FIELDS) do
+    snapshot[key] = get_render_metadata(key)
+  end
+  return snapshot
+end
+
+function Q.apply_pre_render_metadata(child_meta)
+  local failed = {}
+  for key, field in pairs(Q.PRE_RENDER_METADATA_FIELDS) do
+    -- Empty values remove a previous item's value instead of leaking it.
+    local value = tostring((child_meta or {})[field] or "")
+    local ok = r.GetSetProjectInfo_String(0, "RENDER_METADATA", key .. "|" .. value, true)
+    if not ok then failed[#failed + 1] = key end
+  end
+  if #failed > 0 then return false, table.concat(failed, ", ") end
+  return true
+end
+
+function Q.restore_pre_render_metadata(snapshot)
+  for key, value in pairs(snapshot or {}) do set_render_metadata(key, value) end
+end
+
 local function snapshot_cover_metadata()
   local snap = {}
   for _, key in ipairs(COVER_META_KEYS) do
@@ -1870,12 +1909,43 @@ function Q.write_wave_ixml(path, info, xml)
   return true
 end
 
+-- Return true only when the required fields and indexed channel names exist.
+function Q.ixml_metadata_matches(xml, ixml_layout, channel_layout, child_meta)
+  local user = xml:match("<USER>(.-)</USER>") or ""
+  local function has(body, tag, value)
+    return body:match("<" .. tag .. ">(.-)</" .. tag .. ">") == xml_escape(value)
+  end
+  if child_meta then
+    for tag, value in pairs({Microphone = child_meta.miclist, RecType = child_meta.rectype}) do
+      if trim(value or "") ~= "" and not has(user, tag, value) then return false end
+    end
+  end
+  if trim(channel_layout) ~= "" and not has(user, "ChannelLayout", channel_layout) then return false end
+  if trim(ixml_layout) ~= "" then
+    if not has(user, "ixmlTrackLayout", ixml_layout) then return false end
+    local tracks = xml:match("<TRACK_LIST>(.-)</TRACK_LIST>") or ""
+    local labels = split_ixml_layout_tokens(ixml_layout)
+    local count = 0
+    for body in tracks:gmatch("<TRACK>(.-)</TRACK>") do
+      count = count + 1
+      if not labels[count] or not has(body, "NAME", labels[count])
+        or not has(body, "CHANNEL_INDEX", tostring(count))
+        or not has(body, "INTERLEAVE_INDEX", tostring(count)) then return false end
+    end
+    if count ~= #labels then return false end
+  end
+  return true
+end
+
 local function patch_file_ixml_layout(path, ixml_layout, channel_layout, child_meta)
   if trim(ixml_layout) == "" and trim(channel_layout) == "" then
     return false, "no layout value"
   end
   local info, read_err = Q.read_wave_chunks(path)
   if not info then return false, read_err end
+  if Q.ixml_metadata_matches(info.xml, ixml_layout, channel_layout, child_meta) then
+    return true, "metadata already embedded during render"
+  end
   local xml = ensure_ixml_user_block(info.xml)
   -- These are Soundminer-recognized USER fields. Write the computed child
   -- values directly rather than relying on project-local UCS marker state.
@@ -3019,6 +3089,7 @@ local function run_batch_render(job)
 
   local original_selected_items = capture_selected_items()
   local render_snap = snapshot_render_state(parent)
+  local pre_render_metadata_snap = Q.snapshot_pre_render_metadata()
   local render_apply_snap = render_snap
   local cover_meta_snap = snapshot_cover_metadata()
   local forced_channel_layout_snap = snapshot_forced_channel_layout_metadata()
@@ -3319,6 +3390,10 @@ local function run_batch_render(job)
         apply_render_prefs(parent, out_channels, state.disable_tail, render_apply_snap, render_sample_rate)
         r.SelectAllMediaItems(0, false)
         r.SetMediaItemSelected(poly_item, true)
+        local metadata_ok, metadata_err = Q.apply_pre_render_metadata(child_meta)
+        if not metadata_ok then
+          warning_lines[#warning_lines + 1] = "Pre-render metadata write failed (post-write backup will run): " .. tostring(metadata_err)
+        end
         r.Main_OnCommand(RENDER_ACTION_ID, 0)
 
         local render_targets = get_render_targets()
@@ -3549,6 +3624,7 @@ local function run_batch_render(job)
   restore_cover_metadata(cover_meta_snap)
   restore_forced_channel_layout_metadata(forced_channel_layout_snap)
   restore_layout_visibility_metadata(layout_visibility_snap)
+  Q.restore_pre_render_metadata(pre_render_metadata_snap)
   restore_track_chunks(track_snapshots)
   restore_render_state(parent, render_snap)
   restore_selected_items(original_selected_items)

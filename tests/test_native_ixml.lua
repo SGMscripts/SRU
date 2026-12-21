@@ -44,7 +44,9 @@ for _,rf64 in ipairs({false,true}) do
   put(wave(oldxml~='' and oldxml or nil,rf64))
   local before=payloads(assert(env.Q.read_wave_chunks(path)))
   for repeat_write=1,2 do
-   assert(patch(path,'ENG,EXH,ENG-L,ENG-R,C','ENG/EXH/ENG-L/ENG-R/C',{miclist='MKH8060,CMIT5U',rectype='ENG,EXH'}))
+   local ok, reason = patch(path,'ENG,EXH,ENG-L,ENG-R,C','ENG/EXH/ENG-L/ENG-R/C',{miclist='MKH8060,CMIT5U',rectype='ENG,EXH'})
+   assert(ok, reason)
+   if repeat_write == 2 then assert(reason == 'metadata already embedded during render') end
    local info=assert(env.Q.read_wave_chunks(path));local after=payloads(info)
    for id,bytes in pairs(before) do assert(after[id]==bytes,'changed chunk '..id) end
    assert(info.xml:find('<NAME>ENG%-L</NAME>'))

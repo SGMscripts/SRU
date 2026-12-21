@@ -4,6 +4,8 @@ All notable repository-level changes are tracked here. Individual ReaPack packag
 
 ## Unreleased
 
+- POLY v3.8 sets Microphone, RecType and iXML layout values immediately before each render and restores original project metadata afterward. Post-write now verifies/repairs the WAV and leaves already-correct metadata untouched. UCS/ASWG injection remains available.
+
 - Added an optional Soundminer Workflow to copy iXML channel names into ChannelLayout, followed by native Soundminer embedding; verified on re-import.
 
 - POLY v3.7 starts built-in iXML embedding enabled on every launch, overriding old disabled preferences; disabling it now applies only to the current session.
